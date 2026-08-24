@@ -162,7 +162,7 @@ def Debug(text="Debugging...", level=2):
         Log("DEBUG:"+text)
 
 def Log(text):
-    if logfile: 
+    if logfile:
         date = datetime.datetime.now().strftime("%Y/%m/%d - %H:%M:%S")
         logfile.write("%s: %s\n" % (date, text))
 
@@ -249,7 +249,7 @@ def Contains(s, sub, case=None, rex=0, flags=None):
         else:
             f = flags+re.I
         return re.search(sub, s or "", f)
-    else:    
+    else:
         if case is None:
             case = 0
         if not s:
@@ -280,7 +280,7 @@ DEBUGLEVEL = 0
 TESTING = 0
 
 try:
-    optlist, args = getopt.getopt(sys.argv[1:], "td:c:D:", 
+    optlist, args = getopt.getopt(sys.argv[1:], "td:c:D:",
                         ["debuglevel=", "config="])
 except:
     optlist, args = [], []
@@ -321,7 +321,7 @@ SetDefault()  # we need to set it here and below too, just in case there
 
 if os.path.isfile("/etc/pycmailrc"):
     exec(open("/etc/pycmailrc").read())
-    
+
 SetDefault()
 
 for infile in args:
@@ -330,7 +330,7 @@ for infile in args:
             infileds = open(infile)
         else:
             infileds = infile
-        
+
         mailmsg = email.message_from_file(infileds, _class=email.message.EmailMessage, policy=email.policy.default)
         BODY = str(mailmsg.get_body())
 
@@ -346,7 +346,7 @@ for infile in args:
         ADDR_CC = email.utils.parseaddr(CC)
         NAMELIST_TO, ADDRLIST_TO = untuple(email.utils.getaddresses(TO))
         NAMELIST_CC, ADDRLIST_CC = untuple(email.utils.getaddresses(CC))
-    
+
         Debug("Message headers:\n"+pprint.pformat(mailmsg.keys()), 6)
         Debug("Message body:\n"+BODY, 8)
 
@@ -355,24 +355,24 @@ for infile in args:
             try:
                 exec(open(user_pycmailrc).read())
             except PycmailStopException:  # used to simulate a goto command
-                pass 
+                pass
             except:           # there is some error in .pycmailrc....
                 SetDefault()  # delivery to system default mailbox
                 if DEBUGLEVEL == 0:
                     pass
                 elif DEBUGLEVEL >= 1:
                     traceback.print_exc()
-    
+
         Log("Message from: %s / To: %s / Subject: %s" % (FROM, TO, SUBJECT))
 
-        # I wonder if this is needed - user could have set DESTINATION to 
+        # I wonder if this is needed - user could have set DESTINATION to
         # an empty list deliberately, as a faster variant to DevNull(),
         # but OTOH, he might have screwed it up.
-        # for the time being, we assume he screwed it up and and fall back to 
+        # for the time being, we assume he screwed it up and and fall back to
         # default
         if DESTINATION == []:
             SetDefault()
-    
+
         destfd = []
         for i in DESTINATION:
             Log("Destination: %s" % (i.name()))
@@ -383,7 +383,7 @@ for infile in args:
                     Debug("writing headers+beginning of body", 4)
                     fd.write(str(mailmsg))
                     destfd.append(fd)
-    
+
     finally:
         infileds.close()
         for i in DESTINATION:
