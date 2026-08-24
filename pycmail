@@ -1,11 +1,12 @@
-#! /usr/bin/python
+#!/usr/bin/env python3
 
 # Written by Radovan Garabik <garabik@melkor.dnp.fmph.uniba.sk>.
 # For new versions, look at http://kassiopeia.juls.savba.sk/~garabik/software/pycmail.html
 
-import sys, os, os.path, pwd, string, StringIO, re, time, traceback, datetime
+import sys, os, os.path, pwd, string, re, time, traceback, datetime
+import email.message, email.utils, email.parser, email.policy
 import pprint, getopt
-import rfc822, socket
+import socket
 
 def dotlock(file, sleeptime=8, retries=-1, locktimeout=None, suspend=16):
     args = "-%i -r %i -s %i" % (sleeptime, retries, suspend)
@@ -85,7 +86,7 @@ class MailDir(MailDestiny):
     "deliver mail to a maildir directory"
 
     def filename(self):
-        return `long(time.time())`[:-1]+"."+`os.getpid()`+"."+socket.gethostname()
+        return repr(int(time.time()))[:-1]+"."+repr(os.getpid())+"."+socket.gethostname()
 
     def getfd(self):
         self.fname = self.filename()
@@ -98,12 +99,12 @@ class MailDir(MailDestiny):
                 Bounce("Unable to deliver.")
                 return None
         try:
-            os.makedirs(self.destinyname+"/tmp", 0700)
-            os.makedirs(self.destinyname+"/cur", 0700)
-            os.makedirs(self.destinyname+"/new", 0700)
+            os.makedirs(self.destinyname+"/tmp", 0o700)
+            os.makedirs(self.destinyname+"/cur", 0o700)
+            os.makedirs(self.destinyname+"/new", 0o700)
         except:
             pass
-        os.umask(077)
+        os.umask(0o77)
         self.fd=open(self.destinyname+"/tmp/"+self.fname,"a")
         return self.fd
 
@@ -140,7 +141,7 @@ class MailBox(MailDestiny):
     def getfd(self):
         self.lock()
         self.fname = self.filename()
-        os.umask(077)
+        os.umask(0o77)
         self.fd=open(self.fname,"a")
         return self.fd
 
@@ -156,8 +157,8 @@ class MailBox(MailDestiny):
 
 def Debug(text="Debugging...", level=2):
     "print text if debuglevel >= level"
-    if DEBUGLEVEL >=level:
-        print 'DEBUG:', text
+    if DEBUGLEVEL >= level:
+        print('DEBUG:', text)
         Log("DEBUG:"+text)
 
 def Log(text):
@@ -192,9 +193,9 @@ def SendMail(recipient, From=None, sender=None, subject=None, text="pycmail test
     if DEBUGLEVEL >= 2:
         Debug("sending mail to %s, Subject: %s" % (recipient, subject), 2)
         return
-    if From == None:
+    if From is None:
         From = USERNAME
-    if sender == None:
+    if sender is None:
         sender = USERNAME
     #sm = os.popen(sendmailbin+" -t", "w")
     sm = os.popen(sendmailbin+" -t -r "+sender, "w")
@@ -210,18 +211,18 @@ def SendMail(recipient, From=None, sender=None, subject=None, text="pycmail test
 def Reply(recipient=None, From=None, sender=None, subject=None, text="pycmail test reply"):
     "reply to the current mail"
     # to do: specify eventual additional headers as parameters
-    if subject == None:
+    if subject is None:
         subject = "Re: "+SUBJECT
-    if recipient == None:
+    if recipient is None:
         recipient = mailmsg.getaddr('Reply-To:')[1] or ADDR_FROM[1]
-    if recipient <> None:
+    if recipient is not None:
         SendMail(recipient, From=From, sender=sender, subject=subject, text=text)
 
 
 def Bounce(text="Mail bounced."):
     "bounce mail. This only prints the text to stdout, which causes MTA to bounce the message"
     Debug("Bouncing mail.", 2)
-    print text
+    print(text)
 
 
 class PycmailStopException(Exception):
@@ -237,9 +238,9 @@ def Contains(s, sub, case=None, rex=0, flags=None):
     if rex == 1, do it as regular expression, else just substring
     if searching substrings, default case=0, if regexps, case=1"""
     if rex:
-        if case == None:
+        if case is None:
             case = 1
-        if flags == None:
+        if flags is None:
             flags = re.M
         else:
             flags = flags+re.M
@@ -249,7 +250,7 @@ def Contains(s, sub, case=None, rex=0, flags=None):
             f = flags+re.I
         return re.search(sub, s or "", f)
     else:    
-        if case == None:
+        if case is None:
             case = 0
         if not s:
             return False
@@ -259,7 +260,7 @@ def Contains(s, sub, case=None, rex=0, flags=None):
 
 def InHeader(hname, sub, case=None, rex=0, flags=None):
     "return true if sub is in header with name hname"
-    return Contains(mailmsg.getheader(hname), sub, case, rex, flags)
+    return Contains(mailmsg[hname], sub, case, rex, flags)
 
 def untuple(list):
     "change list of tuples into tuple of lists"
@@ -292,7 +293,7 @@ DEFINES=[]
 
 for i in optlist:
     if i[0] in ['-d', '--debuglevel']:
-        DEBUGLEVEL = string.atoi(i[1])
+        DEBUGLEVEL = int(i[1])
     if i[0] in ['-t', '--test']:
         TESTING = 1
     if i[0] in ['-c', '--config']:
@@ -319,57 +320,40 @@ SetDefault()  # we need to set it here and below too, just in case there
 
 
 if os.path.isfile("/etc/pycmailrc"):
-    execfile("/etc/pycmailrc")
+    exec(open("/etc/pycmailrc").read())
     
 SetDefault()
 
 for infile in args:
     try:
-        if infile <> sys.stdin:
+        if infile != sys.stdin:
             infileds = open(infile)
         else:
             infileds = infile
-        msg = ""
+        
+        mailmsg = email.message_from_file(infileds, _class=email.message.EmailMessage, policy=email.policy.default)
+        BODY = str(mailmsg.get_body())
 
-        while 1:
-            l = infileds.readline()
-            msg = msg+l
-            if l == '\n' or l == "":
-                message_read = 0
-                if l == "":
-                    # message contains only headers - a bit patological case,
-                    # but we handle it anyway
-                    BODY = ""
-                    msg = msg + '\n'  # so that we do not corrupt next message
-                    message_read = 1
-                break
-                    
-        if not message_read:
-            to_read = bufsize*(1+(len(msg)+bodysize)/bufsize)-len(msg)
-            BODY = infileds.read(to_read)
-            msg = msg + BODY
-    
-        msgIO = StringIO.StringIO(msg)
-        mailmsg = rfc822.Message(msgIO)
-        FROM = mailmsg.getheader('From') or ""
-        TO = mailmsg.getheader('To') or ""
-        CC = mailmsg.getheader('Cc') or ""
-        SUBJECT = mailmsg.getheader('Subject') or ""
-        ADDR_FROM = mailmsg.getaddr('From')
-        ADDR_TO = mailmsg.getaddr('To')
-        ADDR_CC = mailmsg.getaddr('Cc')
-        NAMELIST_TO, ADDRLIST_TO = untuple(mailmsg.getaddrlist('To'))
-        NAMELIST_CC, ADDRLIST_CC = untuple(mailmsg.getaddrlist('Cc'))
-        msgIO.close()
-    
+        FROM = mailmsg['From'] or ""
+        TO = mailmsg['To'] or ""
+        CC = mailmsg['Cc'] or ""
+        SUBJECT = mailmsg['Subject'] or ""
+
         Debug("From: %s\nTo %s\nCC: %s\nSubject: %s" % (FROM, TO, CC, SUBJECT), 4)
-        Debug("Message headers:\n"+pprint.pformat(mailmsg.headers), 6)
+
+        ADDR_FROM = email.utils.parseaddr(FROM)
+        ADDR_TO = email.utils.parseaddr(TO)
+        ADDR_CC = email.utils.parseaddr(CC)
+        NAMELIST_TO, ADDRLIST_TO = untuple(email.utils.getaddresses(TO))
+        NAMELIST_CC, ADDRLIST_CC = untuple(email.utils.getaddresses(CC))
+    
+        Debug("Message headers:\n"+pprint.pformat(mailmsg.keys()), 6)
         Debug("Message body:\n"+BODY, 8)
 
 
         if os.path.isfile(user_pycmailrc):
             try:
-                execfile(user_pycmailrc)
+                exec(open(user_pycmailrc).read())
             except PycmailStopException:  # used to simulate a goto command
                 pass 
             except:           # there is some error in .pycmailrc....
@@ -397,20 +381,8 @@ for infile in args:
                 fd = i.getfd()
                 if fd:
                     Debug("writing headers+beginning of body", 4)
-                    fd.write(msg)
+                    fd.write(str(mailmsg))
                     destfd.append(fd)
-    
-    
-        if not message_read:
-            while 1:
-                msg = infileds.read(bufsize)
-                if msg == "":
-                    break
-                Debug("writing next chunk", 4)
-                Debug("next chunk of body: \n%s\n" % msg, 10)
-                if not TESTING:
-                    for i in destfd:
-                        i.write(msg)
     
     finally:
         infileds.close()
